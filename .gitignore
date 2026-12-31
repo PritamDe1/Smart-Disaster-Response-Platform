@@ -1,0 +1,46 @@
+.env
+.venv/
+__pycache__/
+
+# API keys and environment variables
+.env
+.env.*
+
+# Python virtual environments
+.venv/
+.venv_*/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node.js dependencies and build output
+node_modules/
+dist/
+build/
+
+# IDE configuration
+.idea/
+.vscode/
+
+# Local databases and backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Uploaded citizen images
+uploaded_images/
+
+# Compressed project backups
+*.zip
+*.rar
+*.7z
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Logs
+*.log

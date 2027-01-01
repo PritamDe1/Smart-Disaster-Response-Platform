@@ -45,80 +45,149 @@ def normalize_location(location: Any) -> str:
 
 def compare_geocoded_locations(report_geo, evidence_geo):
 
-    if not isinstance(report_geo, dict) or not isinstance(evidence_geo, dict):
+    if not isinstance(report_geo, dict):
+        report_geo = {}
 
-        return {
-            "status": "unknown",
-            "match_level": None
-        }
+    if not isinstance(evidence_geo, dict):
+        evidence_geo = {}
 
-    report_area = report_geo.get("administrative_area") or {}
-    evidence_area = evidence_geo.get("administrative_area") or {}
+    report_area = (
+        report_geo.get("administrative_area") or {}
+    )
 
-    if not report_area or not evidence_area:
+    evidence_area = (
+        evidence_geo.get("administrative_area") or {}
+    )
 
-        return {
-            "status": "unknown",
-            "match_level": None
-        }
+    if not isinstance(report_area, dict):
+        report_area = {}
 
-    def clean(value):
+    if not isinstance(evidence_area, dict):
+        evidence_area = {}
 
-        return normalize_location(value)
+    # Extract normalized administrative values
+    def value(area, key):
 
-    report_country = clean(report_area.get("country_code") or report_area.get("country"))
-    evidence_country = clean(evidence_area.get("country_code") or evidence_area.get("country"))
+        return normalize_location(area.get(key))
 
-    report_state = clean(report_area.get("state"))
-    evidence_state = clean(evidence_area.get("state"))
+    # Determine whether both values agree
+    def same(key):
 
-    report_district = clean(report_area.get("district"))
-    evidence_district = clean(evidence_area.get("district"))
+        first = value(report_area, key)
+        second = value(evidence_area, key)
 
-    report_locality = clean(report_area.get("locality"))
-    evidence_locality = clean(evidence_area.get("locality"))
+        return bool(
+            first and second and first == second
+        )
 
-    # Known country mismatch
-    if report_country and evidence_country and report_country != evidence_country:
+    # Determine whether both known values conflict
+    def conflict(key):
+
+        first = value(report_area, key)
+        second = value(evidence_area, key)
+
+        return bool(
+            first and second and first != second
+        )
+
+    # Prefer country codes when available on both sides
+    if (
+        value(report_area, "country_code")
+        and value(evidence_area, "country_code")
+    ):
+
+        country_key = "country_code"
+
+    else:
+
+        country_key = "country"
+
+    same_country = same(country_key)
+    same_state = same("state")
+    same_district = same("district")
+    same_locality = same("locality")
+
+    status = "unknown"
+    level = None
+
+    reason = "Insufficient administrative information."
+
+    # Known geographical conflicts
+    if conflict(country_key):
 
         status = "different"
-        level = None
+        reason = "The locations are in different countries."
 
-    # Known state mismatch
-    elif report_state and evidence_state and report_state != evidence_state:
+    elif conflict("state"):
 
         status = "different"
-        level = None
+        reason = "The locations are in different states or regions."
 
-    # Same locality
-    elif report_locality and evidence_locality and report_locality == evidence_locality:
+    elif conflict("district"):
 
-        status = "exact_match"
+        status = "different"
+        reason = "The locations are in different districts."
+
+    elif conflict("locality"):
+
+        status = "different"
+        reason = "The locations refer to different localities."
+
+    # Confirm consistency across administrative levels
+    elif (
+        same_country
+        and same_locality
+        and (same_state or same_district)
+    ):
+
         level = "locality"
 
-    # Same district and state
-    elif (
-        report_district
-        and evidence_district
-        and report_district == evidence_district
-        and report_state
-        and evidence_state
-        and report_state == evidence_state
-    ):
+        if conflict("neighbourhood"):
+
+            status = "partial_match"
+
+            reason = (
+                "Same locality but different "
+                "specified neighbourhoods."
+            )
+
+        else:
+
+            status = "exact_match"
+
+            reason = (
+                "Matching locality with "
+                "consistent parent geography."
+            )
+
+    elif same_country and same_district and same_state:
 
         status = "partial_match"
         level = "district"
 
-    # Same state
-    elif report_state and evidence_state and report_state == evidence_state:
+        reason = (
+            "Same district, but the specific "
+            "locality is not established."
+        )
+
+    elif same_country and same_state:
 
         status = "partial_match"
         level = "state"
 
-    else:
+        reason = (
+            "Same state or region, not necessarily "
+            "the same incident location."
+        )
 
-        status = "unknown"
-        level = None
+    elif same_country:
+
+        status = "partial_match"
+        level = "country"
+
+        reason = (
+            "Only country-level agreement is established."
+        )
 
     return {
 
@@ -126,71 +195,68 @@ def compare_geocoded_locations(report_geo, evidence_geo):
 
         "match_level": level,
 
+        "reason": reason,
+
         "report_administrative_area": report_area,
 
         "evidence_administrative_area": evidence_area
-
     }
+def location_phrase_in_text(phrase, text):
+
+    phrase = normalize_location(phrase)
+    text = normalize_location(text)
+
+    return bool(phrase) and f" {phrase} " in f" {text} "
+
 
 def compare_locations(
     report_location: Any,
-    evidence_location: Any,
+    evidence_location: Any
 ) -> dict:
 
     location1 = normalize_location(report_location)
     location2 = normalize_location(evidence_location)
 
     if not location1 or not location2:
-        return {
-            "status": "unknown",
-            "report_location": report_location,
-            "evidence_location": evidence_location,
-        }
 
-    if location1 == location2:
+        status = "unknown"
+
+    elif location1 == location2:
+
         status = "exact_match"
 
     else:
-        words1 = location1.split()
-        words2 = location2.split()
 
-        # Check whether one complete location phrase
-        # is contained within the other.
+        parts1 = {
+            normalize_location(part)
+            for part in report_location.split(",")
+            if normalize_location(part)
+        }
 
-        def contains_phrase(longer, shorter):
-            if len(shorter) > len(longer):
-                return False
-
-            for i in range(len(longer) - len(shorter) + 1):
-                if longer[i:i + len(shorter)] == shorter:
-                    return True
-
-            return False
+        parts2 = {
+            normalize_location(part)
+            for part in evidence_location.split(",")
+            if normalize_location(part)
+        }
 
         if (
-            contains_phrase(words1, words2)
-            or contains_phrase(words2, words1)
+            parts1.intersection(parts2)
+            or location_phrase_in_text(location1, location2)
+            or location_phrase_in_text(location2, location1)
         ):
+
             status = "partial_match"
 
         else:
-            # Check whether at least one location component
-            # is shared between the two descriptions.
 
-            shared_words = set(words1) & set(words2)
-
-            if shared_words:
-                status = "partial_match"
-            else:
-                status = "different"
+            status = "different"
 
     return {
         "status": status,
         "report_location": report_location,
         "evidence_location": evidence_location,
+        "method": "text_only"
     }
-
-
 # ==================================================
 # 3. DATE PARSING AND COMPARISON
 # ==================================================
@@ -371,7 +437,59 @@ def calculate_evidence_distance(
 
     return round(distance, 2)
 
+def article_has_location_context(
+    report,
+    article,
+    report_geocode
+):
 
+    area = report_geocode.get("administrative_area") or {}
+
+    locality = area.get("locality")
+
+    text_parts = []
+
+    for key in ("title", "description", "content"):
+
+        value = get_value(article, key)
+
+        if isinstance(value, str):
+            text_parts.append(value)
+
+    raw_text = " ".join(text_parts)
+
+    if not location_phrase_in_text(locality, raw_text):
+
+        return False
+
+    neighbourhood = area.get("neighbourhood")
+
+    if (
+        neighbourhood
+        and location_phrase_in_text(
+            neighbourhood,
+            get_value(report, "location")
+        )
+        and not location_phrase_in_text(
+            neighbourhood,
+            raw_text
+        )
+    ):
+
+        return False
+
+    return any(
+
+        normalize_location(parent)
+        != normalize_location(locality)
+
+        and location_phrase_in_text(parent, raw_text)
+
+        for parent in (
+            area.get("district"),
+            area.get("state")
+        )
+    )
 # ==================================================
 # 5. MAIN MATCHING FUNCTION
 # ==================================================
@@ -479,12 +597,46 @@ def match_report_with_article(
             article_geocode
         )
 
+        location_match["method"] = "administrative"
+
+        location_match["source_context_verified"] = False
+
+        if location_match["status"] == "exact_match":
+
+            context_verified = article_has_location_context(
+                report,
+                article,
+                report_geocode
+            )
+
+            location_match["source_context_verified"] = (
+                context_verified
+            )
+
+            if not context_verified:
+                location_match["status"] = "partial_match"
+
+                location_match["reason"] = (
+                    "Geocoder locations agree, but the available "
+                    "article text lacks sufficient location context."
+                )
+
     else:
 
         location_match = compare_locations(
             report_location,
             evidence_location
         )
+
+        location_match["source_context_verified"] = False
+
+        if location_match["status"] == "exact_match":
+            location_match["status"] = "partial_match"
+
+            location_match["reason"] = (
+                "Matching location text without "
+                "administrative validation."
+            )
 
     distance_km = calculate_evidence_distance(
         report,
@@ -629,47 +781,57 @@ def match_report_with_article(
             "The geographical relationship is not sufficiently established."
         )
 
+
     elif evidence_type == "actual_event":
 
-        if disaster_status == "exact_match" and location_status in {
-            "exact_match",
-            "partial_match",
-        }:
-
-            assessment = "candidate_support"
-
-            reasons.append(
-                "The article reports the same disaster category "
-                "in a matching geographical location."
-            )
-
-            if time_status == "unknown":
-
-                reasons.append(
-                    "The article's explicit event date is unavailable."
-                )
-
-            elif time_status == "within_window":
-
-                reasons.append(
-                    "The event dates fall within the configured time window."
-                )
-
-            elif time_status == "same_day":
-
-                reasons.append(
-                    "The article's event date matches "
-                    "the citizen-reported date."
-                )
-
-        else:
+        if disaster_status != "exact_match":
 
             assessment = "needs_review"
 
             reasons.append(
-                "Insufficient information to establish a direct match."
+
+                "The disaster category has not been established."
+
             )
 
+
+        elif time_status not in {"same_day", "within_window"}:
+
+            assessment = "needs_review"
+
+            reasons.append(
+
+                "The article does not establish "
+
+                "a matching event date."
+
+            )
+
+
+        elif location_status == "exact_match":
+
+            assessment = "candidate_support"
+
+            reasons.append(
+
+                "Disaster category, administrative location "
+
+                "and event date agree."
+
+            )
+
+
+        else:
+
+            assessment = "needs_location_review"
+
+            reasons.append(
+
+                "The article's incident location "
+
+                "requires further review."
+
+            )
     else:
 
         assessment = "unclassified"

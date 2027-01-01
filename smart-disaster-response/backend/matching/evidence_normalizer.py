@@ -221,7 +221,41 @@ def normalize_news_evidence(news_matching_result: Optional[dict]) -> list:
                 ai_analysis.get("event_date")
             ),
 
-            "relevance_factor": None,
+            "relevance_factor": (
+                1.0
+
+                if (
+                        assessment == "candidate_support"
+
+                        and evidence_type == "actual_event"
+
+                        and get_nested(
+                    article_match,
+                    "disaster_match",
+                    "status"
+                ) == "exact_match"
+
+                        and get_nested(
+                    article_match,
+                    "location_match",
+                    "status"
+                ) == "exact_match"
+
+                        and get_nested(
+                    article_match,
+                    "location_match",
+                    "source_context_verified"
+                ) is True
+
+                        and get_nested(
+                    article_match,
+                    "time_match",
+                    "status"
+                ) in {"same_day", "within_window"}
+                )
+
+                else 0.0
+            ),
         }
 
         normalized_items.append(evidence_item)

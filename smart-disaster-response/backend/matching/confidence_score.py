@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 # CONFIDENCE SCORING MODEL - VERSION 1.0
 # ============================================================
 
-SCORING_VERSION = "1.0"
+SCORING_VERSION = "1.1"
 
 # Maximum positive contribution from each evidence category.
 CATEGORY_CAPS = {

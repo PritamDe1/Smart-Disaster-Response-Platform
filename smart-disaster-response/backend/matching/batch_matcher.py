@@ -1,17 +1,91 @@
 
 from collections import Counter
 
-from matching.matcher import match_report_with_article
+from matching.matcher import (
+    match_report_with_article,
+    get_value
+)
+
+from matching.similarity import compare_disaster_types
+
+from services.geocoding_services import geocode_location
 
 from matching.deduplication import (
     detect_duplicate_articles
 )
 
+def resolve_article_geocode(
+    report,
+    article,
+    report_geocode,
+    cache
+):
 
+    if not report_geocode:
+
+        return None, "report_location_unavailable"
+
+    analysis = (
+        article.get("ai_analysis")
+        or article.get("analysis")
+        or {}
+    )
+
+    if not isinstance(analysis, dict):
+
+        return None, "not_required"
+
+    evidence_type = str(
+        analysis.get("evidence_type") or ""
+    ).strip().lower()
+
+    disaster_match = compare_disaster_types(
+        get_value(report, "disaster_type"),
+        analysis.get("article_disaster")
+    )
+
+    # Avoid unnecessary geocoding requests
+    if (
+        evidence_type != "actual_event"
+        or disaster_match["status"] != "exact_match"
+    ):
+
+        return None, "not_required"
+
+    location = analysis.get("article_location")
+
+    if not isinstance(location, str) or not location.strip():
+
+        return None, "missing_location"
+
+    key = location.strip().casefold()
+
+    if key not in cache:
+
+        try:
+
+            result = geocode_location(location.strip())
+
+            if result and result.get("administrative_area"):
+
+                cache[key] = (result, "completed")
+
+            else:
+
+                cache[key] = (None, "not_found")
+
+        except Exception:
+
+            cache[key] = (None, "failed")
+
+    return cache[key]
 def match_report_with_articles(
     report,
     articles,
-    max_date_difference_days=3
+    max_date_difference_days=3,
+    *,
+    report_geocode=None,
+    article_geocode_cache=None
 ):
     """
     Compare one citizen report against multiple
@@ -20,7 +94,9 @@ def match_report_with_articles(
     """
 
     article_matches = []
+    if article_geocode_cache is None:
 
+        article_geocode_cache = {}
     # ------------------------------------------
     # STEP 1: Detect duplicate articles
     # ------------------------------------------
@@ -37,12 +113,22 @@ def match_report_with_articles(
     # ------------------------------------------
 
     for index, article in enumerate(articles, start=1):
+        article_geocode, geo_status = resolve_article_geocode(
+            report,
+            article,
+            report_geocode,
+            article_geocode_cache
+        )
 
         result = match_report_with_article(
             report=report,
             article=article,
-            max_date_difference_days=max_date_difference_days
+            max_date_difference_days=max_date_difference_days,
+            report_geocode=report_geocode,
+            article_geocode=article_geocode
         )
+
+        result["article_geocoding_status"] = geo_status
 
         duplicate_info = duplicate_records[index]
 

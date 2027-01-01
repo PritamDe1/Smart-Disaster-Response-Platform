@@ -1,13 +1,8 @@
 
-from services.news_analysis_services import analyze_news_search
 from services.weather_services import get_current_weather
-
-from services.news_query_builder import build_news_query
-
-from matching.batch_matcher import match_report_with_articles
 from matching.weather_matching import match_weather_with_report
 from matching.evidence_aggregator import aggregate_evidence
-
+from services.progressive_news_services import collect_progressive_news
 from matching.evidence_normalizer import normalize_evidence
 from matching.confidence_score import calculate_confidence_score
 
@@ -24,14 +19,6 @@ def assess_report_evidence(
             "matches": []
         }
 
-    # --------------------------------------------------
-    # 1. Build the news search query
-    # --------------------------------------------------
-
-    news_query = build_news_query(
-        disaster_type=report.disaster_type,
-        location=report.location
-    )
 
     # --------------------------------------------------
     # 2. Initialize evidence results
@@ -39,7 +26,7 @@ def assess_report_evidence(
 
     news_evidence = {
         "status": "not_assessed",
-        "query": news_query,
+        "query": None,
         "matching_result": None,
         "error": None
     }
@@ -52,74 +39,29 @@ def assess_report_evidence(
     }
 
     # --------------------------------------------------
-    # 3. Collect and assess news evidence
+    # 3. Collect and assess progressive news evidence
     # --------------------------------------------------
 
     try:
 
-        analyzed_news = analyze_news_search(
-            query=news_query,
-            page_size=news_page_size
-        )
-
-        articles = analyzed_news.get("articles", [])
-
-        matching_result = match_report_with_articles(
+        news_evidence = collect_progressive_news(
             report=report,
-            articles=articles
+            analyses_per_scope=news_page_size,
+            max_total_analyses=12
         )
-
-
-        analysis_status = analyzed_news.get(
-            "analysis_status",
-            "unknown"
-        )
-
-        news_evidence = {
-            "status": (
-                "failed"
-                if analysis_status == "failed"
-                else "completed"
-            ),
-
-            "analysis_status": analysis_status,
-            "query": news_query,
-
-            "total_articles_retrieved": analyzed_news.get(
-                "total_results", 0
-            ),
-
-            "articles_attempted": analyzed_news.get(
-                "attempted_count", 0
-            ),
-
-            "articles_analyzed": analyzed_news.get(
-                "analyzed_count", 0
-            ),
-
-            "articles_failed": analyzed_news.get(
-                "failed_count", 0
-            ),
-
-            "matching_result": matching_result,
-
-            "error": (
-                "All article analysis attempts failed."
-                if analysis_status == "failed"
-                else None
-            )
-        }
-
 
     except Exception as error:
 
         news_evidence = {
             "status": "failed",
-            "query": news_query,
+            "analysis_status": "failed",
+            "query": None,
             "matching_result": None,
-            "error": str(error)
+            "error": (
+                f"News assessment failed: "
+                f"{type(error).__name__}"
+            )
         }
-
     # --------------------------------------------------
     # 4. Collect and assess weather evidence
     # --------------------------------------------------

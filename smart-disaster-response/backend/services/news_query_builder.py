@@ -1,153 +1,198 @@
+from matching.similarity import (
+    DISASTER_TAXONOMY,
+    clean_term,
+    normalize_disaster_type,
+)
 
-# ==================================================
-# NEWS QUERY BUILDER
-# ==================================================
+MAX_QUERY_LENGTH = 500
 
-# Common natural-disaster terms and their synonyms.
-# Unknown disaster types will use the original term.
-
-DISASTER_SYNONYMS = {
-
-    "flood": [
-        "flood",
-        "flooding",
-        "inundation"
-    ],
-
-    "flooding": [
-        "flood",
-        "flooding",
-        "inundation"
-    ],
-
-    "cyclone": [
-        "cyclone",
-        "tropical storm"
-    ],
-
-    "hurricane": [
-        "hurricane",
-        "tropical cyclone"
-    ],
-
-    "typhoon": [
-        "typhoon",
-        "tropical cyclone"
-    ],
-
-    "landslide": [
-        "landslide",
-        "mudslide",
-        "slope failure"
-    ],
-
-    "earthquake": [
-        "earthquake",
-        "seismic activity"
-    ],
-
-    "wildfire": [
-        "wildfire",
-        "forest fire",
-        "bushfire"
-    ],
-
-    "drought": [
-        "drought",
-        "water scarcity"
-    ],
-
-    "tsunami": [
-        "tsunami"
-    ],
-
-    "volcanic eruption": [
-        "volcanic eruption",
-        "volcano eruption"
-    ],
-
-    "tornado": [
-        "tornado",
-        "twister"
-    ],
-
-    "avalanche": [
-        "avalanche",
-        "snow slide"
-    ],
-
-    "heatwave": [
-        "heatwave",
-        "extreme heat"
-    ],
-
-    "cold wave": [
-        "cold wave",
-        "extreme cold"
-    ],
-
-    "cloudburst": [
-        "cloudburst",
-        "extremely heavy rainfall"
-    ],
-
-    "hailstorm": [
-        "hailstorm",
-        "hail storm"
-    ],
-
-    "lightning": [
-        "lightning strike",
-        "lightning"
-    ],
-
-    "storm surge": [
-        "storm surge",
-        "coastal flooding"
-    ]
+# Search-only expansions.
+# These do not change the disaster matching rules.
+SEARCH_ONLY_TERMS = {
+    "flooding": ["inundation"],
+    "landslide": ["slope failure"],
+    "drought": ["water scarcity"],
+    "avalanche": ["snow slide"],
+    "hurricane": ["tropical cyclone"],
+    "typhoon": ["tropical cyclone"],
 }
 
 
-def build_news_query(disaster_type: str, location: str) -> str:
+# =====================================================
+# 1. CLEAN AND DEDUPLICATE SEARCH TERMS
+# =====================================================
 
-    if not disaster_type or not disaster_type.strip():
+def safe_phrase(value):
+
+    if not isinstance(value, str):
+        return ""
+
+    value = value.replace('"', " ").replace("\\", " ")
+
+    return " ".join(value.split())
+
+
+def unique_terms(values):
+
+    result = []
+    seen = set()
+
+    for value in values:
+
+        phrase = safe_phrase(value)
+        key = clean_term(phrase)
+
+        if key and key not in seen:
+
+            result.append(phrase)
+            seen.add(key)
+
+    return result
+
+
+# =====================================================
+# 2. GET DISASTER TERMS FROM SHARED TAXONOMY
+# =====================================================
+
+def get_disaster_search_terms(disaster_type):
+
+    raw = safe_phrase(disaster_type)
+
+    if not clean_term(raw):
         raise ValueError("Disaster type cannot be empty.")
 
-    if not location or not location.strip():
+    canonical = normalize_disaster_type(raw)
+
+    return unique_terms([
+        raw,
+        canonical,
+        *DISASTER_TAXONOMY.get(canonical, []),
+        *SEARCH_ONLY_TERMS.get(
+            canonical or clean_term(raw), []
+        )
+    ])
+
+
+# =====================================================
+# 3. GENERATE VALID NEWSAPI QUERY
+# =====================================================
+
+def make_query(disaster_terms, location):
+
+    location = safe_phrase(location)
+
+    if not clean_term(location):
         raise ValueError("Location cannot be empty.")
 
-    # Normalize disaster type
-    disaster = disaster_type.strip().lower()
+    selected_terms = []
 
-    # Retrieve disaster synonyms
-    disaster_terms = DISASTER_SYNONYMS.get(
-        disaster,
-        [disaster]
+    for term in disaster_terms:
+
+        trial = selected_terms + [f'"{term}"']
+
+        query = (
+            f"({' OR '.join(trial)}) "
+            f'AND ("{location}")'
+        )
+
+        if len(query) <= MAX_QUERY_LENGTH:
+            selected_terms = trial
+
+    if not selected_terms:
+        raise ValueError("News query exceeds maximum length.")
+
+    return (
+        f"({' OR '.join(selected_terms)}) "
+        f'AND ("{location}")'
     )
 
-    # Remove duplicate terms
-    disaster_terms = list(dict.fromkeys(disaster_terms))
 
-    # Build disaster search group
-    disaster_query = " OR ".join(
-        f'"{term}"' for term in disaster_terms
-    )
+# =====================================================
+# 4. BUILD PROGRESSIVE GEOGRAPHICAL SEARCH PLAN
+# =====================================================
 
-    # Extract geographical components
-    location_terms = [
-        part.strip()
-        for part in location.split(",")
-        if part.strip()
-    ]
+def build_news_queries(
+    disaster_type,
+    location,
+    administrative_area=None
+):
 
-    if not location_terms:
+    disaster_terms = get_disaster_search_terms(disaster_type)
+
+    if not isinstance(location, str) or not location.strip():
+        raise ValueError("Location cannot be empty.")
+
+    location_parts = unique_terms(location.split(","))
+
+    if not location_parts:
         raise ValueError("No valid location found.")
 
-    # Prioritize the most specific reported location
-    primary_location = location_terms[0]
+    area = administrative_area or {}
 
-    # Build location search group
-    location_query = f'"{primary_location}"'
+    # Identify country-level values dynamically
+    country_keys = {
+        clean_term(area.get("country")),
+        clean_term(area.get("country_code"))
+    }
 
-    # Combine disaster and location groups
-    return f"({disaster_query}) AND ({location_query})"
+    # Search from the reported location towards broader areas
+    candidates = [
+        ("reported_location", location_parts[0]),
+        ("locality", area.get("locality")),
+        ("district", area.get("district")),
+        ("state", area.get("state")),
+    ]
+
+    queries = []
+    seen_places = set()
+
+    for scope, value in candidates:
+
+        place = safe_phrase(value)
+        key = clean_term(place)
+
+        # Ignore missing, duplicate and country-level locations
+        if (
+            not key
+            or key in seen_places
+            or key in country_keys
+        ):
+            continue
+
+        queries.append({
+            "scope": scope,
+            "location": place,
+            "query": make_query(disaster_terms, place)
+        })
+
+        seen_places.add(key)
+
+    if not queries:
+        raise ValueError(
+            "A more specific incident location is required."
+        )
+
+    return queries
+
+
+# =====================================================
+# 5. BACKWARD COMPATIBILITY
+# =====================================================
+
+def build_news_query(
+    disaster_type,
+    location,
+    include_region=False,
+    administrative_area=None
+):
+
+    queries = build_news_queries(
+        disaster_type,
+        location,
+        administrative_area
+    )
+
+    if include_region:
+        return queries[-1]["query"]
+
+    return queries[0]["query"]

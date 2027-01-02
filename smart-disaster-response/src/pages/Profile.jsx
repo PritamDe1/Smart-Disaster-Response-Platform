@@ -10,11 +10,7 @@ import {
   FileCheck2,
   ArrowRight,
 } from "lucide-react";
-import {
-  getCurrentUser,
-  isAuthenticated,
-  logoutUser,
-} from "../services/aiApi";
+import { getCurrentUser, logoutUser } from "../services/aiApi";
 
 function Profile() {
   const navigate = useNavigate();
@@ -22,25 +18,28 @@ function Profile() {
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+
   useEffect(() => {
     let active = true;
 
-    if (!isAuthenticated()) {
-      navigate("/login", { replace: true, state: { from: "/profile" } });
-      return;
-    }
-
     getCurrentUser()
       .then((user) => {
-        if (active) setProfile(user);
+        if (active) {
+          setProfile(user);
+        }
       })
       .catch((err) => {
         if (!active) return;
+
         if (err.response?.status === 401) {
-          logoutUser();
-          navigate("/login", { replace: true, state: { from: "/profile" } });
+          navigate("/login", {
+            replace: true,
+            state: { from: "/profile" },
+          });
         } else {
-          setError("Could not load your profile. Please check the backend and try again.");
+          setError("Could not load your profile. Please check the backend.");
         }
       });
 
@@ -49,16 +48,33 @@ function Profile() {
     };
   }, [navigate, attempt]);
 
-  function handleLogout() {
-    logoutUser();
-    navigate("/login", { replace: true });
+  async function handleLogout() {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+    setLogoutError("");
+
+    try {
+      await logoutUser();
+
+      navigate("/login", {
+        replace: true,
+      });
+    } catch {
+      setLogoutError("Logout could not be completed. Please try again.");
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   if (!profile) {
     return (
       <div className="min-h-screen bg-[#070A14] text-white flex items-center justify-center p-6">
         <div className="max-w-md text-center">
-          <p role={error ? "alert" : "status"} className="text-sm text-white/70">
+          <p
+            role={error ? "alert" : "status"}
+            className="text-sm text-white/70"
+          >
             {error || "Loading your profile..."}
           </p>
           {error && (
@@ -91,14 +107,18 @@ function Profile() {
         <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
           <div>
             <div className="flex items-center gap-2 text-xs text-white/35 mb-2">
-              <Link to="/" className="hover:text-[#B8F56A]">Smart Disaster Response</Link>
+              <Link to="/" className="hover:text-[#B8F56A]">
+                Smart Disaster Response
+              </Link>
               <ChevronRight size={13} />
               <span className="text-[#B8F56A]">Profile</span>
             </div>
             <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight">
               Profile &amp; Identity
             </h1>
-            <p className="mt-2 text-sm text-white/40">Manage your citizen account.</p>
+            <p className="mt-2 text-sm text-white/40">
+              Manage your citizen account.
+            </p>
           </div>
 
           <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#B8F56A]/20 bg-[#B8F56A]/5">
@@ -116,7 +136,9 @@ function Profile() {
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-3">
-                <h2 className="text-2xl font-semibold break-words">{profile.name}</h2>
+                <h2 className="text-2xl font-semibold break-words">
+                  {profile.name}
+                </h2>
                 <span className="px-2.5 py-1 rounded-lg bg-purple-500/10 border border-purple-400/20 text-purple-300 text-[11px] font-medium">
                   CITIZEN
                 </span>
@@ -127,8 +149,12 @@ function Profile() {
               </p>
             </div>
             <div className="md:text-right">
-              <p className="text-[10px] uppercase tracking-[0.18em] text-white/25">User ID</p>
-              <p className="mt-1 text-sm font-mono text-white/70">{profile.id}</p>
+              <p className="text-[10px] uppercase tracking-[0.18em] text-white/25">
+                User ID
+              </p>
+              <p className="mt-1 text-sm font-mono text-white/70">
+                {profile.id}
+              </p>
             </div>
           </div>
         </section>
@@ -141,8 +167,16 @@ function Profile() {
                 <User size={18} className="text-purple-400" />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <InfoBox icon={<User size={16} />} label="Full name" value={profile.name} />
-                <InfoBox icon={<Mail size={16} />} label="Email address" value={profile.email} />
+                <InfoBox
+                  icon={<User size={16} />}
+                  label="Full name"
+                  value={profile.name}
+                />
+                <InfoBox
+                  icon={<Mail size={16} />}
+                  label="Email address"
+                  value={profile.email}
+                />
               </div>
             </section>
 
@@ -152,7 +186,8 @@ function Profile() {
                 Incident reporting
               </h3>
               <p className="mt-2 text-sm text-white/50">
-                Reports you submit while signed in will be linked to your account.
+                Reports you submit while signed in will be linked to your
+                account.
               </p>
               <Link
                 to="/report"
@@ -180,16 +215,26 @@ function Profile() {
                 <LockKeyhole size={17} className="text-[#B8F56A]" />
                 Session
               </h3>
+
               <p className="mt-3 text-xs text-white/45 leading-5">
-                Sign in again after refreshing the page or when your login expires.
+                Your session remains active across page refreshes until it
+                expires or you sign out.
               </p>
+
+              {logoutError && (
+                <p role="alert" className="mt-3 text-xs text-red-400">
+                  {logoutError}
+                </p>
+              )}
+
               <button
                 type="button"
                 onClick={handleLogout}
+                disabled={loggingOut}
                 className="w-full mt-5 flex items-center justify-center gap-2 rounded-xl border border-red-500/15 bg-red-500/[0.05] py-2.5 text-xs text-red-300 hover:bg-red-500/10 transition"
               >
                 <LogOut size={14} />
-                Sign out
+                {loggingOut ? "Signing out..." : "Sign out"}
               </button>
             </section>
           </div>

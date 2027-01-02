@@ -168,7 +168,12 @@ def select_news_candidates(
 # 3. ANALYZE SELECTED ARTICLES USING QWEN
 # =====================================================
 
-def analyze_news_articles(articles):
+def analyze_news_articles(
+    articles,
+    *,
+    target_disaster=None,
+    reported_location=None
+):
 
     analyzed_articles = []
 
@@ -222,8 +227,27 @@ def analyze_news_articles(articles):
 
                 analysis = analyze_news_article(
                     title=title,
-                    description=description
+                    description=description,
+                    published_at=(
+                            article.get("published_at")
+                            or article.get("publishedAt")
+                    ),
+                    target_disaster=target_disaster,
+                    reported_location=reported_location
                 )
+
+                # Exclude generated descriptions that cannot be
+                # verified against the available source excerpt.
+                summary = article_text(
+                    analysis.get("event_description")
+                )
+
+                source_text = clean_term(
+                    f"{title} {description}"
+                )
+
+                if not contains_phrase(source_text, summary):
+                    analysis["event_description"] = ""
 
                 analyzed_articles.append({
                     **article,

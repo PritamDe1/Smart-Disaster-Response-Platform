@@ -158,6 +158,13 @@ function Report() {
       setSubmissionResult(result);
       setSubmitted(true);
     } catch (error) {
+            if (error.response?.status === 401) {
+        setSubmitError(
+          "You are not logged in or your session has expired. Sign in again in a new tab, then retry this report."
+        );
+
+        return;
+      }
       const detail = error.response?.data?.detail;
 
       const message =

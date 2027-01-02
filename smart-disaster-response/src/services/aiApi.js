@@ -1,136 +1,77 @@
-
 import axios from "axios";
 
-const AI_API_URL = "http://127.0.0.1:8000";
-let accessToken = null;
+const api = axios.create({
+  baseURL: "/api",
+});
+
 // Image prediction
 export const predictDisaster = async (file) => {
   const formData = new FormData();
   formData.append("file", file);
 
-  const response = await axios.post(
-    `${AI_API_URL}/predict`,
-    formData
-  );
-
+  const response = await api.post("/predict", formData);
   return response.data;
 };
 
 // NLP text prediction
 export const predictDisasterText = async (text) => {
-  const response = await axios.post(
-    `${AI_API_URL}/predict-text`,
-    {
-      text: text,
-    }
-  );
+  const response = await api.post("/predict-text", {
+    text: text,
+  });
 
   return response.data;
 };
 
 // Submit authenticated citizen report
 export const submitReport = async (report) => {
-
-  const token = getAccessToken();
-
-  if (!token) {
-    throw new Error("Please log in before submitting a report.");
-  }
-
-  const response = await axios.post(
-    `${AI_API_URL}/reports`,
-    report,
-    {
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-    }
-  );
-
+  const response = await api.post("/reports", report);
   return response.data;
 };
 
 // Retrieve report corroboration results
 export const getReportAssessment = async (reportId) => {
-  const response = await axios.get(
-    `${AI_API_URL}/reports/${reportId}/assessment`
-  );
+  const response = await api.get(`/reports/${reportId}/assessment`);
 
   return response.data;
 };
+
 // Register a new user
 export const registerUser = async (userData) => {
-  const response = await axios.post(
-    `${AI_API_URL}/auth/register`,
-    userData
-  );
+  const response = await api.post("/auth/register", userData);
 
   return response.data;
 };
 
-
-// Login
+// Start browser login session
 export const loginUser = async (credentials) => {
-  const response = await axios.post(
-    `${AI_API_URL}/auth/login`,
-    credentials
-  );
-
-  accessToken = response.data.access_token;
+  const response = await api.post("/auth/session", credentials);
 
   return response.data;
 };
 
-
-// Retrieve authentication token
-export const getAccessToken = () => {
-  return accessToken;
-};
-
-
-// Retrieve authenticated user profile
+// Retrieve authenticated user
 export const getCurrentUser = async () => {
-  const response = await axios.get(
-    `${AI_API_URL}/auth/me`,
-    {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-      },
-    }
-  );
-
+  const response = await api.get("/auth/me");
   return response.data;
 };
-
 
 // Logout
-export const logoutUser = () => {
-  accessToken = null;
-};
-
-
-// Check whether a login token is present
-export const isAuthenticated = () => {
-  return Boolean(accessToken);
+export const logoutUser = async () => {
+  const response = await api.post("/auth/logout");
+  return response.data;
 };
 
 // Retrieve all citizen reports
 export const listReports = async () => {
-  const response = await axios.get(
-    `${AI_API_URL}/reports`
-  );
-
+  const response = await api.get("/reports");
   return response.data;
 };
 
 // Reassess an existing report
 export const reassessReport = async (reportId) => {
-  const response = await axios.post(
-    `${AI_API_URL}/reports/${reportId}/reassess`,
-    null,
-    { timeout: 1200000 }
-  );
+  const response = await api.post(`/reports/${reportId}/reassess`, null, {
+    timeout: 1200000,
+  });
 
   return response.data;
 };

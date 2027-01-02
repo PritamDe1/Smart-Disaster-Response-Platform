@@ -142,9 +142,14 @@ def check_qwen_health():
 # 5. ARTICLE ANALYSIS
 # =====================================================
 
+
 def analyze_news_article(
     title: str,
-    description: str
+    description: str,
+    *,
+    published_at=None,
+    target_disaster=None,
+    reported_location=None
 ) -> dict:
 
     if not title.strip() and not description.strip():
@@ -155,11 +160,14 @@ def analyze_news_article(
 
     return request_qwen(
         "analyze",
-
         payload={
             "title": title,
-            "description": description
+            "description": description,
+            "published_at": (
+                str(published_at) if published_at else None
+            ),
+            "target_disaster": target_disaster,
+            "reported_location": reported_location
         },
-
         timeout=180.0
     )

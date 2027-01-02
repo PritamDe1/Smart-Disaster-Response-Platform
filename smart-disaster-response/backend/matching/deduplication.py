@@ -92,10 +92,44 @@ def normalize_title(title):
 # 3. DUPLICATE DETECTION
 # ==================================================
 
+def get_stable_article_key(url):
+    """
+    Identify possible URL aliases using explicit article IDs.
+
+    Only compare IDs within the same hostname.
+    """
+
+    normalized = normalize_url(url)
+
+    if not normalized:
+        return None
+
+    parsed = urlsplit(normalized)
+
+    last_segment = parsed.path.rstrip("/").split("/")[-1]
+
+    match = re.fullmatch(
+        r"(live|article|story|news)[-_]([0-9]{5,})(?:\.html)?",
+        last_segment,
+        flags=re.IGNORECASE
+    )
+
+    if not match:
+        return None
+
+    return (
+        parsed.hostname,
+        match.group(1).lower(),
+        match.group(2),
+        parsed.query
+    )
+
+
 def detect_duplicate_articles(articles):
 
     url_index = {}
     title_index = {}
+    article_id_index = {}
 
     results = []
 
@@ -109,25 +143,21 @@ def detect_duplicate_articles(articles):
 
         normalized_url = normalize_url(url)
         normalized_title = normalize_title(title)
+        article_key = get_stable_article_key(url)
 
         duplicate_status = "unique"
         duplicate_of = None
         reason = "No duplicate detected."
 
-        # ------------------------------------------
-        # 1. Check URL duplication first
-        # ------------------------------------------
+        previous_url = url_index.get(normalized_url)
+        previous_title = title_index.get(normalized_title)
+        previous_article_id = article_id_index.get(article_key)
 
-        previous_url_article = (
-            url_index.get(normalized_url)
-            if normalized_url else None
-        )
-
-        if previous_url_article is not None:
+        # Confirmed URL duplicate
+        if previous_url is not None:
 
             duplicate_status = "confirmed_duplicate"
-
-            duplicate_of = previous_url_article
+            duplicate_of = previous_url
 
             reason = (
                 "Same normalized URL as an earlier article."
@@ -135,62 +165,52 @@ def detect_duplicate_articles(articles):
 
             confirmed_duplicates += 1
 
-        # ------------------------------------------
-        # 2. Check identical headlines
-        # ------------------------------------------
+        # Possible alias of an existing article
+        elif previous_article_id is not None:
 
-        else:
+            duplicate_status = "possible_duplicate"
+            duplicate_of = previous_article_id
 
-            previous_title_article = (
-                title_index.get(normalized_title)
-                if normalized_title else None
+            reason = (
+                "Same publisher hostname and stable article ID."
             )
 
-            if previous_title_article is not None:
+            possible_duplicates += 1
 
-                duplicate_status = "possible_duplicate"
+        # Possible syndicated or copied article
+        elif previous_title is not None:
 
-                duplicate_of = previous_title_article
+            duplicate_status = "possible_duplicate"
+            duplicate_of = previous_title
 
-                reason = (
-                    "Identical normalized headline found "
-                    "under a different URL. Further inspection "
-                    "is needed."
-                )
+            reason = (
+                "Identical normalized headline under "
+                "a different URL."
+            )
 
-                possible_duplicates += 1
+            possible_duplicates += 1
 
-        # ------------------------------------------
-        # 3. IMPORTANT: Always register URLs
-        # and titles, even for possible duplicates.
-        # ------------------------------------------
-
+        # Register all available identifiers
         if normalized_url:
             url_index.setdefault(normalized_url, index)
 
         if normalized_title:
             title_index.setdefault(normalized_title, index)
 
+        if article_key:
+            article_id_index.setdefault(article_key, index)
+
         results.append({
-
             "article_index": index,
-
             "title": title,
-
             "source": article.get("source"),
-
             "normalized_url": normalized_url,
-
             "duplicate_status": duplicate_status,
-
             "duplicate_of": duplicate_of,
-
             "reason": reason
-
         })
 
     return {
-
         "total_articles": len(articles),
 
         "confirmed_duplicate_count": confirmed_duplicates,
@@ -202,5 +222,4 @@ def detect_duplicate_articles(articles):
         ),
 
         "articles": results
-
     }

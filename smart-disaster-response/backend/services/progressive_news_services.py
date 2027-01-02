@@ -230,7 +230,9 @@ def collect_progressive_news(
 
         # Analyze selected articles
         result = analyze_news_articles(
-            candidates["articles"]
+            candidates["articles"],
+            target_disaster=report.disaster_type,
+            reported_location=report.location
         )
 
         for article in result["articles"]:

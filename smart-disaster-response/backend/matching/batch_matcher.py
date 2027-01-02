@@ -176,8 +176,8 @@ def match_report_with_articles(
         1
         for item in article_matches
         if (
-            item["assessment"] == "candidate_support"
-            and item["duplicate_status"] != "confirmed_duplicate"
+                item["assessment"] == "candidate_support"
+                and item["duplicate_status"] == "unique"
         )
     )
 
@@ -304,11 +304,10 @@ def match_report_with_articles(
         "duplicate_summary": duplicate_result,
 
         "note": (
-            "Confirmed URL duplicates are excluded from adjusted "
-            "candidate-support and potential-contradiction counts. "
-            "Possible duplicates are flagged for review. Potential "
-            "contradictions require further verification and do not "
-            "automatically establish that a citizen report is false. "
+            "Confirmed duplicates and possible duplicates "
+            "are excluded from candidate-support counts. "
+            "Possible duplicates remain available for review. "
+            "Potential contradictions require further verification. "
             "Publisher diversity does not establish independent reporting."
         )
 

@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 # CONFIDENCE SCORING MODEL - VERSION 1.0
 # ============================================================
 
-SCORING_VERSION = "1.1"
+SCORING_VERSION = "1.2"
 
 # Maximum positive contribution from each evidence category.
 CATEGORY_CAPS = {
@@ -223,11 +223,15 @@ def get_base_points(item: Dict[str, Any]) -> float:
 # ============================================================
 
 def is_usable_evidence(item: Dict[str, Any]) -> bool:
-    """Determine whether an item is eligible for scoring."""
 
-    duplicate_status = normalize(item.get("duplicate_status"))
+    duplicate_status = normalize(
+        item.get("duplicate_status")
+    )
 
-    if duplicate_status == "confirmed_duplicate":
+    if duplicate_status in {
+        "confirmed_duplicate",
+        "possible_duplicate"
+    }:
         return False
 
     if item.get("is_duplicate") is True:
